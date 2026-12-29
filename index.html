@@ -210,12 +210,30 @@ body.atDepth .ramble .row,body.inTower .brand{display:none}
 @media(max-width:590px),(max-height:480px){#whisper{top:calc(69px + env(safe-area-inset-top));bottom:auto;padding:.4em 1.2em}}
 .credits{margin:12px 0 0;font-size:11px;opacity:.86;overflow-wrap:anywhere}.credits summary{cursor:pointer}
 body.inTower #whisper{bottom:auto;top:calc(69px + env(safe-area-inset-top))}body.inTower header{justify-content:flex-end}
+#memory,#afterword{width:100%;margin:9px 0}
+#sitDown,#stamp,#ticketPick{position:absolute;left:max(var(--inset),env(safe-area-inset-left));padding:0 16px;top:calc(var(--inset)*.77 + env(safe-area-inset-top));background:#142329c4}
+#ticketPick{top:auto;left:50%;transform:translateX(-50%);bottom:calc(118px + env(safe-area-inset-bottom));background:#251f18ed;color:#ffedc2}
+#stamp{padding:7px 13px;border-left:1px solid #e5c482;font:16px Georgia,serif;letter-spacing:.09em;color:#ffefcc}
+#dawn,#scope,#titleCard{position:fixed;inset:0;pointer-events:none}
+#dawn{background:radial-gradient(ellipse at 42% 28%,#ffefafa6,#fc9b532e 46%,transparent 86%);mix-blend-mode:screen}
+#scope{background:#010407ed;mask-image:radial-gradient(circle at 35% 49%,transparent 35vmin,black 44vmin),radial-gradient(circle at 65% 49%,transparent 35vmin,black 44vmin);mask-composite:intersect}
+#titleCard{display:grid;place-items:center;padding-bottom:15vh;color:#fff7e4;font:500 clamp(36px,6vw,72px) "Yu Mincho","Noto Serif CJK JP",serif;letter-spacing:.3em;text-indent:.3em;text-shadow:0 2px 17px #182428,0 1px 4px #322b23}
+#lastStub{max-width:min(84vw,545px);border:none;background:none;padding:0;overflow:visible}
+#lastStub::backdrop{background:#081116b8;backdrop-filter:blur(7px)}
+#ticketFace{display:block;width:100%;box-shadow:0 10px 48px #0008;transform:rotate(-3deg)}
+#storeTicket{margin:26px auto 0;padding:0 24px}
+body.ending #towerHome,body.ending #towerAct{opacity:.75}
+@media(max-width:495px){body.ending #listen span{display:none}body.ending #listen{padding:0}#stamp{font-size:13px;padding:7px}#sitDown{font-size:12px;padding:0 9px}}
+@media(max-height:430px){#ticketPick{bottom:78px}#lastStub{width:min(80vw,125vh)}}
 </style>
 </head>
 <body>
 <canvas id="world" aria-label="海辺の待合所。ドラッグで見回し、ホイールやピンチで窓に寄れます"></canvas>
 <canvas id="veil" aria-hidden="true"></canvas>
 <div id="vignette"></div>
+<div id="dawn" hidden></div>
+<div id="scope" hidden></div>
+<div id="titleCard" hidden>雨音の島</div>
 <div id="blink" aria-hidden="true"></div>
 <svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" width="0" height="0" style="position:absolute">
   <defs>
@@ -274,6 +292,9 @@ body.inTower #whisper{bottom:auto;top:calc(69px + env(safe-area-inset-top))}body
       <button id="home"><svg><use href="#house"/></svg>窓辺へ</button>
     </div>
   </div>
+  <div id="stamp" hidden></div>
+  <button id="sitDown" hidden>椅子へ</button>
+  <button id="ticketPick" hidden>切符を拾う</button>
   <div id="whisper" hidden role="status"></div>
   <div id="towerBar" hidden>
     <button id="towerBack">外へ</button>
@@ -330,10 +351,13 @@ body.inTower #whisper{bottom:auto;top:calc(69px + env(safe-area-inset-top))}body
   <button id="book" hidden>釣果帳</button>
   <button id="satchel" hidden>風呂敷をひらく</button>
   <button id="replay" hidden><svg><use href="#return"/></svg>漂流をもう一度見る</button>
+  <button id="memory" hidden>思い出　海の両側</button>
+  <button id="afterword" hidden>思い出　行き先のない切符</button>
   <p id="help">窓の取っ手を左右に動かすと、少しずつ開閉できます。</p>
   <details class="credits"><summary>声のクレジット</summary>HTS Voice “Mei” by MMDAgent Project Team © 2009–2013 Nagoya Institute of Technology, Department of Computer Science, http://www.mmdagent.jp/ (CC BY 3.0 https://creativecommons.org/licenses/by/3.0/) ／ 話速・音高・残響を調整。</details>
   <p id="private" hidden>この環境では設定が保存されない場合があります。</p>
 </aside>
+<dialog id="lastStub" aria-label="行き先のない切符"><canvas width="900" height="372" id="ticketFace" aria-label="雨待島発。行き先は空欄。"></canvas><button id="storeTicket">しまう</button></dialog>
 <dialog id="stall" aria-labelledby="stallTitle">
   <div class="panelTitle">
     <h2 id="stallTitle">雨やどり</h2>
@@ -960,7 +984,7 @@ class ShelterAudio {
     const tower=this.depth||this.under;
     if(tower){
       this.lanternMix(t,tune,ramp,rain);
-    }else if(typeof walk!=='undefined'&&walk.active){
+    }else if(typeof walk!=='undefined'&&walk.active&&!(typeof voyager!=='undefined'&&voyager?.homeMix)){
       this.walkingMix(walk,t,tune,ramp,rain);
     }else{
       tune(this.offshore,0,640);tune(this.openRain,0,920);
@@ -1059,6 +1083,196 @@ function islandVoice(ctx,output,key){
     return take.curve[i]+(take.curve[i+1]-take.curve[i])*(f-i);
   };
   return stop;
+}
+
+// audio/finale
+// The same transmission from opposite sides of the water. The caller owns
+// scene time and the continuous ambience; these are only the foreground cues.
+function makeFinalSound(audio){
+  let cursor=0,last=-1,line=null,splinter=null,air=null;
+  const cues=[],rnd=random(194308);
+  const at=(time,fn)=>cues.push({time,fn});
+  const tag={},room='room',surf='surf';
+  function play(buffer,level,speed,pan,hz,bus=room,delay=0){
+    if(!buffer||!audio.playing||!cfg[bus])return;
+    const v=audio.play(buffer,audio.ctx.currentTime+delay,level,speed,pan,bus,hz);
+    if(v)v.finale=tag;
+    return v;
+  }
+  function tap(key,level,speed,pan,hz,bus=room,delay=0){
+    const set=audio.sfx[key];
+    return play(set[Math.floor(rnd()*set.length)],level,speed,pan,hz,bus,delay);
+  }
+  // Brief moving patches of surf, never another always-running loop. Start
+  // and end at zero, and keep the attenuation of the surrounding surf bus.
+  function wash(level,duration,from,to,hz,speed=1){
+    const v=play(audio.offshore.source.buffer,level,speed,from,hz,surf);
+    if(!v)return;
+    const t=v.when,end=t+duration;
+    v.a.gain.setValueAtTime(0,t);
+    v.a.gain.linearRampToValueAtTime(level,t+duration*.35);
+    v.a.gain.linearRampToValueAtTime(0,end);
+    v.p.pan.setValueAtTime(from,t);
+    v.p.pan.linearRampToValueAtTime(to,end);
+    v.s.stop(end+.02);
+  }
+  // A wet beam yields in short irregular bursts. The second buffer is
+  // band-limited air for the receiver and the close pass of the trunk.
+  function grain(split){
+    const rate=24000,b=audio.ctx.createBuffer(1,Math.floor(rate*(split?.68:1.68)),rate);
+    const out=b.getChannelData(0);
+    let lp=0,mid=0,crack=0,phase=0,ring=0,next=0;
+    for(let i=0;i<out.length;i++){
+      const t=i/rate,u=i/out.length,noise=rnd()*2-1;
+      lp+=.54*(noise-lp);mid+=.067*(lp-mid);
+      if(!split){
+        out[i]=(lp-mid)*envelope(0,.029,.89,1,u)*(.35+Math.abs(mid));
+        continue;
+      }
+      if(t>=next){
+        next=t+.005+.084*rnd()**2;
+        crack=.36+.61*rnd();ring=TAU*(71+254*rnd())/rate;
+      }
+      phase+=ring*(1-.34*u);
+      const wood=.33*Math.sin(phase)+.19*Math.sin(2.78*phase)+.13*Math.sin(5.44*phase);
+      out[i]=(wood+lp*.52)*crack*envelope(0,.004,.11,1,u);
+      crack*=.9966;
+    }
+    return b;
+  }
+  function noise(){return air??=grain(false)}
+  function hush(){
+    if(!line)return;
+    const l=line;line=null;
+    document.removeEventListener('visibilitychange',hush);
+    audio.ctx.removeEventListener('statechange',hush);
+    l.cancel();
+    // islandVoice owns its source. Release the short-lived radio filters
+    // only after the gain ramp used to cut off an interrupted word.
+    setTimeout(()=>{for(const node of l.nodes)node.disconnect()},40);
+  }
+  function say(radio){
+    hush();
+    if(!cfg.room)return;
+    const c=audio.ctx,p=c.createStereoPanner(),nodes=[p];
+    p.pan.value=radio?-.27:.49;
+    p.connect(audio.buses.room);
+    let input=p;
+    if(radio){
+      const high=c.createBiquadFilter(),low=c.createBiquadFilter(),trim=c.createGain();
+      high.type='highpass';high.frequency.value=355;high.Q.value=.66;
+      low.type='lowpass';low.frequency.value=3090;low.Q.value=.91;
+      trim.gain.value=.8;
+      high.connect(low).connect(trim).connect(p);
+      input=high;nodes.push(high,low,trim);
+    }
+    // Exact same take, pitch, and timing on both sides. No speech service.
+    const cancel=islandVoice(c,input,'repair');
+    line={cancel,nodes,until:c.currentTime+(cancel.duration||1.504)+.04};
+    document.addEventListener('visibilitychange',hush);
+    c.addEventListener('statechange',hush);
+  }
+  function switchClick(pan,rate){
+    tap('latch',.38,rate,pan,3670);
+    tap('tin',.155,rate*.73,pan,1900,room,.046);
+  }
+  function spray(side,v){
+    tap('slide',v,.69,side,2990,surf);
+    for(let i=0;i<5;i++)tap('bead',v*(.38-.053*i),.65+.75*rnd(),
+      clamp(side+(rnd()-.5)*.34,-1,1),4600,surf,.037*i);
+  }
+  at(0,()=>switchClick(-.13,.86));
+  at(.21,()=>tap('slide',.21,.59,-.11,1700));
+  at(.63,()=>tap('latch',.22,.48,-.1,786));
+  at(1.08,()=>wash(.55,8.8,-.71,.49,1080,.79));
+  at(5.18,()=>play(audio.timber,.22,.87,.34,1330));
+  at(9.37,()=>tap('bead',.16,.79,-.26,2440));
+  at(9.69,()=>tap('tin',.105,.88,-.23,1630));
+  at(12.72,()=>wash(.32,4.6,.47,-.31,1670,1.08));
+  at(13.41,()=>play(audio.bell,.062,.94,-.45,1950));
+  at(18.13,()=>switchClick(-.22,.67));
+  at(18.54,()=>tap('slide',.24,.96,-.23,1780));
+  at(19.42,()=>tap('latch',.23,.76,-.18,1970));
+  at(19.57,()=>tap('latch',.26,.84,-.18,2400));
+  at(20.49,()=>tap('tin',.14,1.09,.01,2800));
+  at(21.07,()=>tap('slide',.18,.73,.05,1800));
+  at(22.2,()=>say(false));
+  at(24.86,()=>{
+    tap('spark',.19,.76,-.26,3200);
+    play(noise(),.094,.845,-.27,3090);
+  });
+  at(25.1,()=>say(true));
+  at(26.83,()=>tap('latch',.19,1.08,-.27,1880));
+  at(28.76,()=>tap('slide',.17,.55,-.08,1480));
+  // Eight ratchet teeth from 19:35 to the jammed clock at 19:43.
+  for(let j=0;j<8;j++)at(31.3+j*.5,()=>{
+    const side=-.22+.04*j;
+    tap('latch',j===7?.33:.225,.98+.07*(j%2),side,3400);
+    tap('tin',.102,.72,side,1820,room,.039);
+  });
+  at(35.08,()=>tap('slide',.24,.6,.04,1030));
+  at(35.57,()=>wash(.72,9.7,.3,-.47,3620,.92));
+  at(37.84,()=>play(audio.timber,.59,.908,-.25,2640));
+  for(const [t,s,v,p] of [[38.92,1.28,.23,-.22],[40.68,1,.32,-.1],[41.07,.74,.63,.03],[41.66,.62,.39,.34],[43.55,.85,.24,.49]])
+    at(t,()=>play(splinter??=grain(true),v,s,p,3910));
+  at(42.15,()=>wash(.79,6.21,-.32,.34,1890,1.13));
+  at(42.64,()=>spray(-.22,.48));
+  at(43.36,()=>spray(.42,.43));
+  at(44.23,()=>play(audio.timber,.39,1.21,.41,853));
+  at(45.43,()=>spray(.19,.29));
+  at(47.56,()=>wash(.57,4.03,.09,-.6,450,.82));
+  // Same 2 + pause + 1 pattern as the first-person drift, now up close.
+  for(const [start,duration,x,X] of [[51,2.25,-.71,.71],[53.9,2.28,.71,-.71],[57.75,4.34,-.7,.16]]){
+    at(start,()=>{
+      const v=play(noise(),.117,1.68/duration,x,940);
+      if(!v)return;
+      v.p.pan.setValueAtTime(x,v.when);
+      v.p.pan.linearRampToValueAtTime(X,v.when+duration);
+      v.f.frequency.setValueAtTime(458,v.when);
+      v.f.frequency.linearRampToValueAtTime(1720,v.when+duration*.38);
+      v.f.frequency.linearRampToValueAtTime(480,v.when+duration);
+    });
+  }
+  at(56.51,()=>play(audio.snort??=audio.sneezeBuffer(),.43,.97,.23,4730));
+  at(58.61,()=>play(audio.sigh,.35,.81,.52,863));
+  at(61.92,()=>wash(.46,7.7,-.49,.19,2320,1.06));
+  // Two short bounds, a look back, then a dash through the wet sand.
+  for(const [start,length,from,to] of [[63.33,5,.65,.37],[65.18,6,.37,.04],[68.04,10,.04,-.4]]){
+    for(let j=0;j<length;j++)at(start+j*.217+.039*(j%2),()=>{
+      const pan=lerp(from,to,j/(length-1)),level=.15-.055*Math.abs(pan)+.04*rnd();
+      tap('slide',level,1.88,pan,1390);
+      tap('lip',level*.91,.83+.35*rnd(),pan,2940,room,.028);
+      if(j%2)tap('bead',level*.86,.85+rnd(),pan,3290,room,.085);
+    });
+  }
+  at(71.15,()=>spray(-.42,.21));
+  at(72.56,()=>tap('lip',.143,.72,-.35,2010));
+  at(74.75,()=>tap('bead',.089,.88,.24,1740));
+  cues.sort((a,b)=>a.time-b.time);
+  function stop(){
+    hush();
+    if(!audio.ctx)return;
+    const t=audio.ctx.currentTime;
+    for(const v of audio.voices)if(v.finale===tag){
+      const a=v.a.gain;
+      a.cancelScheduledValues(t);a.setTargetAtTime(0,t,.011);
+      v.s.stop(v.when>t?t:t+.07);
+      v.finale=null;
+    }
+  }
+  function step(t){
+    if(!Number.isFinite(t))return;
+    if(t<last){stop();cursor=0}
+    last=t;
+    if(line&&(!audio.playing||!cfg.room||audio.ctx.currentTime>line.until))hush();
+    // Consume muted or skipped events. Do not queue an entire timeline on
+    // the audio clock: the scene may pause, or run slowly on mobile.
+    while(cursor<cues.length&&cues[cursor].time<=t){
+      const cue=cues[cursor++];
+      if(audio.playing&&t-cue.time<.45)cue.fn();
+    }
+  }
+  return {step,stop};
 }
 
 // world/materials
@@ -2720,7 +2934,11 @@ function createScene(el){
     nap.scale.set(.109+.001*Math.cos(t*1.7),.118,.117);
   }
   // Allocate the opening only for the first visit or an explicit replay.
-  let intro;
+  let intro,night,memories;
+  function remember(f){
+    night??=makeRecollection(renderer,g,common.skySource.value,common.noiseSource.value);
+    night.draw(f);
+  }
   function voyage(beat,v,w){
     intro??=makeVoyage(renderer,g,common.skySource.value,common.noiseSource.value);
     intro.draw(beat,v,w);
@@ -2754,6 +2972,9 @@ function createScene(el){
     common.flash.value=w.flash;common.boltX.value=w.direction;
     if(typeof island!=='undefined'&&island.gold)afterWalk(t);
     if(tideReady()){showChart??=chartOnGlass(inside,g);showChart(w,camera.aspect)}
+    if(w.afterglow||(typeof lantern!=='undefined'&&lantern.home)){
+      memories??=makeDeskMemory(inside,g);memories.update(t);
+    }
     updateOut(w);drops.step(w);pane(w,updateIn(w,camera.aspect));
     renderer.setRenderTarget(exterior);renderer.clear();renderer.render(out,camera);
     renderer.setRenderTarget(null);renderer.clear();renderer.render(inside,camera);
@@ -2772,11 +2993,11 @@ function createScene(el){
       const x=lerp(eye.x,p.x,z),y=lerp(eye.y,p.y,z)-tableY-.038*E(1.28,.72,camera.aspect);
       dial=x>-.112&&x<.192&&y>.003&&y<.145;
     }
-    return {x:p.x,y:p.y,coffee,dial,handle:Math.abs(p.x-sashX())<.071&&p.y>3.26&&p.y<3.61,
+    return {x:p.x,y:p.y,ticket:memories?.pick(clientX,clientY,camera),coffee,dial,handle:Math.abs(p.x-sashX())<.071&&p.y>3.26&&p.y<3.61,
       point:glass?[(p.x+(left?wOffset():0)+1)*1024,(4.125-p.y)*1024,Number(left)]:null};
   }
   function wOffset(){return weather.open*travel()}
-  return {renderer,draw,voyage,stroll,resize,hit,breath:drops.breath,wipe:(...args)=>drops.wipe(...args)};
+  return {renderer,draw,remember,voyage,stroll,resize,hit,breath:drops.breath,wipe:(...args)=>drops.wipe(...args)};
 }
 
 // scene/light
@@ -4199,6 +4420,7 @@ function readLantern(data){
     if(key in record && typeof record[key]!=='boolean')throw Error('Invalid lantern milestone');
     if(record[key]&&i&&!record[lanternSteps[i-1]])throw Error('Lantern sequence incomplete');
   }
+  if('paper' in record&&(typeof record.paper!=='boolean'||record.paper&&!record.home))throw Error('Invalid ticket state');
   return record;
 }
 function loadLantern(){
@@ -4206,12 +4428,12 @@ function loadLantern(){
 }
 let lantern=loadLantern(),voyager=null;
 function keepLantern(key){
-  const index=lanternSteps.indexOf(key);
+  const index=lanternSteps.indexOf(key==='paper'?'ticket':key);
   if(index<0||kitchen.phase!=='door'||!tideLog.beamCopied||!stallOpen())return false;
   let story;
   if(canSave)try{
     story=readStory();const record=readLantern(story);
-    for(const k of lanternSteps)if(record[k])lantern[k]=true;
+    for(const k of [...lanternSteps,"paper"])if(record[k])lantern[k]=true;
     lantern={...record,...lantern};
   }catch{canSave=false}
   if(index&&!lantern[lanternSteps[index-1]])return false;
@@ -5042,14 +5264,20 @@ function makeBeaconScene(renderer){
   const pick=(x,y)=>{
     aim.set(2*x/innerWidth-1,1-2*y/innerHeight);
     ray.setFromCamera(aim,cam);
+    if(voyager?.mode==='ending')return null;
+    if(voyager?.mode==='chair'&&chair){
+      const p=chair.button.getWorldPosition(V());
+      return ray.ray.distanceToPoint(p)<.102?'switch':null;
+    }
     if(ray.intersectObject(cast,true).length)return 'body';
     if(ray.ray.direction.y<-.08)return 'rail';
     return null;
   };
-  let chair;
+  let chair,repair;
   const desk=group(scene);
   function draw(f){
-    const sitting=f.mode==='chair';
+    const sneezeShot=f.mode==='ending'&&f.film>=55.48&&f.film<57.52;
+    const sitting=f.mode==='chair'||f.mode==='ending'&&!sneezeShot;
     desk.visible=sitting;
     if(sitting&&typeof makeChair!=='undefined'){
       if(!chair)chair=makeChair(desk);
@@ -5058,8 +5286,9 @@ function makeBeaconScene(renderer){
     const t=f.t,sec=f.light,a=innerWidth/innerHeight;
     const climbing=f.mode==='stair',u=room.stair(f.climb);
     const rising=f.mode==='rise'?f.age:f.mode==='tide'?6:0;
-    const awake=E(1.26,4,sec),b=lampBeat(sec-4),power=b.power*awake;
-    const theta=b.angle,sneeze=b.sneeze*awake;
+    const awake=E(1.26,4,sec),b=lampBeat(sec-4),power=sneezeShot?.16*(1.-envelope(56.21,56.43,57.2,57.4,f.film)):b.power*awake;
+    const theta=sneezeShot?.41+.38*(f.film-56.51):b.angle;
+    const sneeze=sneezeShot?envelope(56.03,56.55,56.63,57.6,f.film):b.sneeze*awake;
     const orbit=f.spin,angle=climbing?u.yaw+orbit:orbit;
     cam.aspect=a;
     const fov=clamp(2*Math.atan(.56/Math.min(1,a))*180/Math.PI,56,101);
@@ -5073,6 +5302,19 @@ function makeBeaconScene(renderer){
       cam.rotation.set(-.2+f.pitch,f.spin,0,'YXZ');
       cam.fov=clamp(53/a,55,78)-f.zoom;cam.updateProjectionMatrix();
     }
+    if(sneezeShot){
+      cam.position.set(.21,1.27,a<.84?3.54:2.99);
+      cam.rotation.set(-.107+f.pitch,-.067+f.spin,0,'YXZ');
+      cam.fov=clamp(58/a,49,84)-f.zoom;cam.updateProjectionMatrix();
+    }else if(f.mode==='ending'){
+      const alt=clamp((1.23-a)/.7),time=f.film;
+      const ask=envelope(18.3,21.42,24.45,25.16,time);
+      const clock=E(30,31.38,time);
+      cam.rotation.set(-.266+.182*ask-.158*clock+f.pitch,-.236*ask-.247*clock+f.spin,0,'YXZ');
+      cam.fov=clamp(39+27*alt+ask*(11+6*alt)-clock*(14+15*alt)-f.zoom,21,92);cam.updateProjectionMatrix();
+      repair??=radioVisitor(desk);
+    }
+    if(repair)repair(f,cam);
     cam.updateMatrixWorld();
     room.update(t,power,theta,E(0,1.12,rising));
     cast.visible=f.climb>.63;
@@ -6390,6 +6632,670 @@ function makeChair(scene){
   update.button=button;update.clock=moving;update.root=root;
   update(0,0,0);
   return update;
+}
+
+
+// scene/keepsake
+function lastTicket(){
+  const c=canvas(900,372),r=random(198);
+  c.fillStyle='#f2deaa';c.fillRect(0,0,900,372);
+  for(let j=0;j<8600;j++){
+    c.fillStyle=r()>.5?'#bf79261d':'#fff8d833';c.fillRect(r()*900,r()*372,1+r()*8,1+r()*2);
+  }
+  c.lineWidth=4;c.strokeStyle='#375953';c.strokeRect(16,16,868,340);
+  c.lineWidth=1.5;c.strokeRect(23,23,854,326);
+  c.fillStyle='#324e48';c.textAlign='center';
+  c.font='bold 40px serif';c.fillText('雨 待 島　発',212,96);
+  c.font='25px serif';c.fillText('ゆ き',627,217);
+  c.fillRect(72,238,612,3);
+  c.font='24px Georgia';c.fillText('AMAOTO    •    19 : 43',214,311);
+  c.font='bold 44px serif';c.fillText('乗',804,158);c.fillText('船',804,228);
+  c.setLineDash([7,7]);c.beginPath();c.moveTo(728,8);c.lineTo(728,364);c.stroke();
+  c.fillStyle='#91482d';c.font='28px monospace';c.fillText('Nº 0003',601,311);
+  c.setLineDash([]);c.translate(566,100);c.rotate(-.24);c.strokeStyle='#994224c4';c.lineWidth=5;
+  for(const R of [63,55]){c.beginPath();c.arc(0,0,R,0,TAU);c.stroke()}
+  c.lineWidth=4;c.beginPath();c.moveTo(-36,21);c.lineTo(36,21);c.moveTo(-11,21);c.lineTo(-7,-15);c.lineTo(7,-15);c.lineTo(12,21);c.moveTo(-13,-15);c.lineTo(0,-30);c.lineTo(14,-15);c.closePath();c.stroke();
+  for(const j of [-1,1]){c.beginPath();c.moveTo(16*j,-12);c.lineTo(40*j,-21);c.moveTo(16*j,-7);c.lineTo(40*j,-3);c.stroke()}
+  return c;
+}
+function makeDeskMemory(scene,g){
+  const dry=group(scene),ink=paint(0x614531,.15,.03,{transparent:true,opacity:.75});
+  for(let i=0;i<3;i++){
+    const pad=group(dry,-.023+i*.045,tableY+.0007,-.702+.033*(i%2));
+    pad.rotation.y=-1.44+(i-1.5)*.3;
+    oval(pad,ink,0,0,.005,.009,.00057,.0066);
+    for(let j=0;j<4;j++){
+      const a=(j-1.5)*.68;
+      oval(pad,ink,.012*Math.sin(a),0,-.011*Math.cos(a),.0032,.00054,.0041);
+    }
+  }
+  const paper=group(scene,-.012,tableY+.003,-.549);
+  const map=mapAt(lastTicket());
+  const sheet=mesh(paper,new T.PlaneGeometry(.195,.0806,24,3),paint(0xffffff,.92,0,{map,side:T.DoubleSide}));
+  sheet.rotation.x=-Math.PI/2;
+  const q=sheet.geometry.attributes.position;
+  for(let i=0;i<q.count;i++)q.setZ(i,.009*(q.getX(i)*10)**6);
+  sheet.geometry.computeVertexNormals();
+  g.shadow(paper,0,-.002,.001,.254,.117,.65);
+  const ray=new T.Raycaster();
+  function pick(x,y,camera){
+    if(!paper.visible)return false;
+    ray.setFromCamera(new T.Vector2(x/innerWidth*2-1,1-y/innerHeight*2),camera);
+    return ray.intersectObject(sheet).length>0;
+  }
+  function update(t){
+    paper.visible=epilogue.at>=0&&!lantern.ticket&&!voyager;
+    const a=E(0,1.53,t-epilogue.at);
+    paper.position.y=tableY+.003+.079*(1-a);
+    paper.rotation.set(-.074-.43*(1-a),-.19+.29*(1-a),.22*(1-a),'YXZ');
+    dry.position.x=-.035*clamp((innerWidth/innerHeight-.54)/1.18);
+  }
+  return {update,pick};
+}
+
+// scene/return
+// The view through the lighthouse glass shares the sky, waves, board and
+// sweep from the opening. No copy of the saved weather is advanced here.
+function makeRecollection(renderer,g,sky,noise){
+  const sea=new T.Scene(),shore=new T.Scene(),eye=V(),cam=new T.PerspectiveCamera(46,1,.035,160);
+  const u={now:{value:0},storm:{value:.8},flash:{value:0},house:{value:0},land:{value:0},
+    wetLens:{value:0},beam:{value:0},sweep:{value:0},firePos:{value:new T.Vector2(0,-10)},
+    skyTex:{value:sky},chop:{value:noise},eye:{value:eye},basis:{value:new T.Matrix3()},
+    aspect:{value:1},tanF:{value:.5}};
+  const skies=[sea,shore].map((s,i)=>{
+    s.fog=new T.FogExp2(0x48697c,i?.036:.028);
+    const sky=place(s,new T.HemisphereLight(0xd0e4ff,0x576571,1.5));
+    const moon=place(s,new T.DirectionalLight(0xd2edff,1.78),-.9,3,2);
+    const warm=point(s,0,1.8,0,0xffbb6c,0,14);
+    const shaft=sweepMist(s);
+    const glow=g.glow(s,0xffc36f,0,0,0,3.6,.66,0);
+    const rain=squall(s,u,i>0);
+    return {sky,moon,warm,shaft,glow,rain};
+  });
+  seaSurface(sea,u);seaCliffs(sea,g);
+  fullscreen(shore,u,rayGLSL+marineLight+'void main(){gl_FragColor=vec4(clouds(look()),1.);}');
+  const vessel=makeVessel(sea,g,u),rescue=makeRescue(shore,g,u);
+  const board=lifeboard(sea,g);
+  const glint=point(sea,0,1,-8,0xffc47e,0,5);
+  const n=728,spray=new T.BufferGeometry(),p=new T.BufferAttribute(new Float32Array(n*3),3);
+  spray.setAttribute('position',p);
+  const foam=new T.Points(spray,new T.PointsMaterial({map:radial([[0,1],[.64,.81],[1,0]]),
+    color:0xc9eeff,size:.059,transparent:true,depthWrite:false}));
+  foam.frustumCulled=false;sea.add(foam);
+  const from=V(),aim=V();
+  function draw(f){
+    const t=f.film,land=t>=57.52,A=innerWidth/innerHeight,narrow=clamp((1.31-A)/.79);
+    const b=beats(20.25+t-51),power=t<51?0:b.beam;
+    const {sky,moon,warm,shaft,glow,rain}=skies[+land];
+    const light=cfg.flashes?.29*envelope(38.2,38.44,38.51,39.64,t):0;
+    u.flash.value=light;u.now.value=t;u.land.value=+land;u.beam.value=power;u.sweep.value=b.aim;
+    const wet=cfg.rain>0?.21+.66*cfg.rain/100:0;
+    u.storm.value=wet;
+    sky.intensity=1.65+light*2.43;moon.intensity=1.72+light*2.63;
+    let lens;
+    if(!land){
+      vessel(t);
+      const split=E(38.54,44.18,t),approach=E(4.7,14.61,t)*(1-E(29.5,36,t)),plank=E(40,48.3,t),wide=E(49,55,t);
+      const z=-8.19+1.89*E(42,56,t);
+      board.visible=t>=40.35;floatOn(board,.07*Math.sin(t),z,t,.46,.13,.038-.53*(1-E(40.35,42.63,t)),.15*Math.sin(t*.66),0,.81);
+      glint.position.z=z+.32;glint.intensity=plank*2.6;
+      foam.visible=t>=38&&t<49;
+      if(foam.visible){
+        const r=random(37165);
+        for(let i=0;i<n;i++){
+          const q=clamp((t-38-6*r())/(.62+1.41*r())),a=(r()-.5)*(1+split*4),b=-9.26+r();
+          p.setXYZ(i,a+(r()-.5)*q*2.4,tide(a,b,t)+q*(1-q)*(2.3+6.5*r())-.104,b+q*r()*1.98);
+        }
+        p.needsUpdate=true;foam.material.opacity=.75*envelope(38,39.8,44.84,46.23,t);
+      }
+      const look=approach*(cfg.stable?.48:1);
+      eye.set(.65*(1-look)*(1-plank),lerp(2.63,1.91,look)+plank*1.26,0);
+      aim.set(0,lerp(1.46+.32*look,.055,plank),lerp(-9.12,z,plank));
+      lens=38+34*narrow-look*(22+9*narrow)-plank*(18+13*narrow)+wide*(29+10*narrow);
+      from.set(-3.26,5.94,.68);warm.position.set(6.1*b.aim,1.05,z);
+    }else{
+      rescue(t);
+      const k=E(56,69.8,t),x=1.7-1.88*k,z=6.8-7.824*k;
+      const landfall=E(60.7,70.4,t),d=(1+.29*narrow)*(1-.051*landfall);
+      const side=cfg.stable?.28:lerp(1.86,-.27,landfall);
+      eye.set(x+side*d,lerp(2.93,2.14,landfall)*d,z+4.65*d);aim.set(x+.12*landfall,.36,z+.07*landfall);
+      lens=43+narrow*13;
+      from.set(x-3.74,5.72,z+5.76);warm.position.set(x+3.54*b.aim,1.5,z);
+    }
+    const v=warm.position;
+    shaft(from,v,eye,power,t);
+    warm.intensity=power*27;glow.position.copy(v);glow.position.y=.23;glow.material.opacity=power*.48;
+    rain(wet,eye.z);
+    cam.position.copy(eye);cam.lookAt(aim);cam.rotateY(f.spin);cam.rotateX(f.pitch);
+    cam.aspect=A;cam.fov=clamp((lens-.57*f.zoom)*(1-.48*f.bin),10,93);
+    cam.updateProjectionMatrix();cam.updateMatrixWorld();
+    u.aspect.value=A;u.tanF.value=Math.tan(cam.fov*Math.PI/360);u.basis.value.setFromMatrix4(cam.matrixWorld);
+    renderer.setRenderTarget(null);renderer.clear();renderer.render(land?shore:sea,cam);
+  }
+  return {draw};
+}
+// The sleeve, doubled seam and leather match the hand gripping the board.
+function radioVisitor(scene){
+  const sleeve=paint(0x915729,.48),trim=paint(0x33393a,.55),leather=paint(0x624c39,.45),seam=paint(0xc68f4e);
+  const root=group(scene),arm=group(root);
+  line(arm,sleeve,[[.26,-.21,.56],[.185,-.125,.38],[.076,-.04,.21]],.065);
+  const wrist=group(arm,.075,-.039,.212);
+  wrist.rotation.set(.19,.46,0,'YXZ');
+  cyl(wrist,trim,0,0,0,.058,.063,.071).rotation.x=Math.PI/2;
+  for(const z of [-.023,.017])ring(wrist,seam,0,0,z,.062,.0027).rotation.x=0;
+  oval(arm,leather,.058,-.019,.142,.054,.039,.073);
+  for(let j=0;j<4;j++){
+    const x=.013+j*.023,r=.0128-j*.00055;
+    const chain=j===0?[[x,0,.135],[.008,.004,.082],[0,.003,.049],[0,0,.014]]:
+      [[x,-.005,.145],[x,-.001,.103],[x-.005,-.027,.069],[x-.008,-.055,.097]];
+    line(arm,leather,chain,r,14);
+    for(const v of chain)oval(arm,leather,...v,r*1.05);
+  }
+  line(arm,leather,[[.035,-.022,.146],[-.002,-.036,.12],[-.019,-.046,.081]],.017);
+  oval(arm,leather,-.019,-.046,.081,.017);batch(arm);
+  const memory=group(root);
+  sculptures??=readFigures(assets.figures);
+  const geo=surfaceGeometry(sculptures[2]),act=new T.Vector4(),motion=new T.Vector4();
+  const rig=Uint8Array.from(atob(assets.rig),s=>s.charCodeAt(0));
+  geo.setAttribute('joint',new T.BufferAttribute(rig.subarray(0,3*geo.attributes.position.count),3));
+  const uni={eye:{value:V()},tint:{value:V(1,.98,.87)},haze:{value:V(.16,.2,.23)},rain:{value:0},now:{value:0},cutHeight:{value:-500}};
+  const pink=mesh(memory,geo,islandFinish(uni,'VISITOR',{act:{value:act},motion:{value:motion},footwork:{value:0}}));
+  pink.scale.setScalar(.285*2.752417);
+  return (f,cam)=>{
+    const t=f.film??-1;root.visible=t>=0;if(!root.visible)return;
+    const repair=envelope(18,19.88,21.98,23.83,t),ask=envelope(19,21.95,25,26,t);
+    const wave=envelope(22.21,22.51,23.46,23.68,t);
+    const press=1-E(.56,1.44,t)+repair;
+    arm.visible=press>0;
+    arm.position.set(-.17*(1-press)+.012*repair*Math.sin(8*t),1.015-.315*(1-press)+.011*repair*Math.cos(t*8),2.621-f.press*.014+.417*(1-press)+repair*(.022+.021*Math.sin(t*11)));
+    memory.visible=ask>0;
+    pink.position.set(.59+.78*(1-ask),.913+.027*Math.sin(4*t),2.12);
+    pink.rotation.set(-.027,-.51,.16*ask);
+    act.set(t,1-E(.01,.12,Math.abs(t-21.73)),wave*(.55+.32*Math.sin(18*t)),.27*ask);
+    motion.set(-.67,.062,0,0);uni.eye.value.copy(cam.position);uni.now.value=t;
+  };
+}
+// A ribbon in the plane shared by the light axis and camera-right. Its
+// edges dissolve into spray rather than exposing the cut of a cone at sea.
+function sweepMist(scene){
+  const geo=new T.PlaneGeometry(1,1),a=geo.attributes.position;
+  const mat=new T.ShaderMaterial({side:T.DoubleSide,transparent:true,depthWrite:false,blending:T.AdditiveBlending,
+    uniforms:{power:{value:0},t:{value:0}},
+    vertexShader:'varying vec2 st;void main(){st=uv;gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}',
+    fragmentShader:`varying vec2 st;uniform float power,t;void main(){
+      float x=abs(2.*st.x-1.);
+      float mist=.89+.061*sin(st.y*50.+t)+.044*sin(st.x*37.+st.y*70.-t);
+      float radial=pow(max(0.,1.-x*x),4.);
+      float alpha=power*mist*radial*smoothstep(.01,.23,st.y)*(.068+.21*st.y);
+      gl_FragColor=vec4(1.,.753,.39,alpha);
+    }`});
+  const ray=mesh(scene,geo,mat);ray.frustumCulled=false;
+  const axis=V(),width=V(),end=V(),tmp=V();
+  return (start,p,eye,power,t)=>{
+    ray.visible=power>.001;if(!ray.visible)return;
+    end.copy(p);end.y=-.31;
+    axis.subVectors(end,start);width.crossVectors(axis,tmp.subVectors(eye,start)).normalize();
+    for(let j=0;j<4;j++){
+      tmp.copy(j<2?start:end).addScaledVector(width,(j<2?.16:1.61)*(j%2?1:-1));
+      a.setXYZ(j,tmp.x,tmp.y,tmp.z);
+    }
+    a.needsUpdate=true;mat.uniforms.power.value=power;mat.uniforms.t.value=t;
+  };
+}
+
+// scene/rescue
+// Same inlet, tide, split sill, cord and wet glove as the first forty seconds.
+// The previous view was from the water. This time the raincoat is seen from
+// behind, so that the castaway remains the person holding the camera.
+function makeRescue(scene,g,u){
+  const {sin,cos,abs,max,min,PI}=Math;
+  const inlet=group(scene),lightHouse=beach(inlet,g,u);
+  const board=inlet.children.find(o=>o.isGroup&&o.position.x===-.18&&o.position.z===-1.024);
+  const sand=inlet.children.find(o=>o.material?.isShaderMaterial);
+  // The contact print of the plank belongs on the sand only as it grounds.
+  const landing={value:0};
+  sand.material.uniforms={...u,landing};
+  sand.material.fragmentShader='uniform float landing;\n'+sand.material.fragmentShader
+    .replace('c*=.46+.54*smoothstep(.0,.133,edge);','c*=1.-.54*landing*(1.-smoothstep(.0,.133,edge));');
+  const coat=paint(0xab622b,.405,.04,{map:g.ceramic,bumpMap:g.wood,bumpScale:.00086});
+  const facing=paint(0x754023,.49,.04,{map:g.ceramic});
+  const tape=paint(0xe0b065,.42,.15),boots=paint(0x212e39,.42,.065);
+  const wool=paint(0x344755,.87,0,{map:g.ceramic}),stitch=paint(0xd39050,.71);
+  const grip=grippingHand(board,g);
+  const other=grip.clone();other.scale.x=-1;other.rotation.y=.15;other.position.x=.121;
+  board.add(other);g.shadow(board,.121,.0785,.13,.203,.232,.78);
+  const swimmer=group(board,0,.056,.65),back=group(swimmer);
+  // Tapered oilskin jacket, a double gusset and stitched shoulder yoke.
+  const shell=turn(back,coat,[[.001,-.26],[.144,-.246],[.208,-.18],[.227,-.085],[.213,-.03],
+    [.202,-.014],[.216,.035],[.194,.21],[.208,.329],[.212,.366],[.186,.41],[.001,.441]],0,0,0);
+  shell.rotation.x=PI/2;shell.scale.z=.684;
+  for(let s of [-1,1]){
+    line(back,coat,[[s*.254,-.054,-.14],[s*.226,-.032,-.092],[s*.171,.006,-.023]],.097);
+    line(back,facing,[[s*.207,.013,-.17],[s*.206,.035,-.077],[s*.182,.053,-.012],[s*.189,.033,.169],[s*.18,.036,.384]],.009);
+    line(back,stitch,[[s*.174,.082,-.119],[s*.137,.109,-.068],[s*.076,.133,.018],[s*.019,.14,.034]],.003);
+  }
+  line(back,tape,[[-.201,.031,.094],[-.152,.095,.11],[-.074,.139,.125],[0,.146,.128],[.074,.139,.125],[.152,.095,.11],[.201,.031,.094]],.012);
+  oval(back,wool,0,-.014,.452,.19,.115,.188);
+  batch(back);
+  const hood=group(swimmer,0,.123,-.13);
+  oval(hood,facing,0,.007,.025,.176,.115,.162);
+  oval(hood,coat,0,.108,-.012,.157,.176,.157);
+  oval(hood,boots,0,.073,-.113,.115,.127,.073);
+  oval(hood,coat,0,.202,-.112,.136,.039,.097);
+  line(hood,facing,[[0,.007,.14],[0,.148,.143],[0,.241,.088],[0,.285,-.019],[0,.259,-.089]],.005);
+  for(const s of [-1,1]){
+    line(hood,stitch,[[s*.119,.017,.048],[s*.147,.141,.03],[s*.129,.207,-.013],[s*.103,.224,-.103]],.003);
+    line(hood,tape,[[s*.11,.156,-.169],[s*.138,.151,-.075],[s*.122,.214,-.018]],.004);
+  }
+  batch(hood);
+  const legs=[-1,1].map(s=>{
+    const leg=group(swimmer,s*.09,-.027,.492);
+    line(leg,wool,[[0,0,-.032],[s*.01,-.042,.182],[s*.034,-.064,.336],[s*.056,-.042,.615]],.086);
+    oval(leg,boots,s*.064,-.042,.666,.078,.079,.169);
+    oval(leg,boots,s*.092,-.102,.781,.077,.125,.082);
+    oval(leg,facing,s*.093,-.107,.846,.071,.124,.019);
+    batch(leg);return leg;
+  });
+  const uni={now:u.now,eye:u.eye,rain:{value:.59},tint:{value:V(.94,1.1,1.27)},
+    haze:{value:V(.24,.377,.436)},cutHeight:{value:-2}};
+  sculptures??=readFigures(assets.figures);
+  const tags=Uint8Array.from(atob(assets.rig),c=>c.charCodeAt(0));
+  function cast(i,kind,size){
+    const geo=surfaceGeometry(sculptures[i]),act=new T.Vector4(),motion=new T.Vector4(),footwork={value:0};
+    if(i>1){
+      const start=i===2?0:sculptures[2].v.length/3;
+      geo.setAttribute('joint',new T.BufferAttribute(tags.subarray(start,start+3*geo.attributes.position.count),3));
+    }
+    const mat=islandFinish(uni,kind,{act:{value:act},motion:{value:motion},footwork});
+    if(i===0)mat.vertexShader=mat.vertexShader.replace('attribute vec3 pigment;', 'attribute vec3 pigment; uniform vec4 motion;')
+      .replace('gloss=.42;',`gloss=.42;
+        float foot=1.-smoothstep(-.46,-.185,p.y);
+        float step=sign(p.x)*motion.x;
+        p.z+=.128*step*foot;p.y+=.095*max(0.,step)*foot;`);
+    mat.fragmentShader=mat.fragmentShader.replace('vec3 col=colour*light',`
+      light+=vec3(.141,.089,.029)*max(.1,dot(n,normalize(vec3(.45,.37,.71))));
+      vec3 col=colour*light`);
+    if(i===0)mat.fragmentShader=mat.fragmentShader.replace('vec3(.34,.18,.04)+vec3(.4,.23,.05)*rim','vec3(.071,.033,.01)+vec3(.33,.142,.04)*rim');
+    const o=mesh(scene,geo,mat);o.scale.setScalar(size);o.frustumCulled=false;
+    const shade=g.shadow(scene,0,0,0,size*1.32,size,.57);shade.rotation.set(-PI/2+.065,.086,0,'XYZ');
+    return {o,size,act,motion,footwork,shade};
+  }
+  const pink=cast(2,'VISITOR',.285*2.752417),cat=cast(3,'ANGLER',972.707*.001108),gold=cast(0,'GOLD',.58);
+  const paws=[],fur=paint(0xe5a13b,.38,.18,{emissive:0x41260a});
+  for(const side of [-1,1])for(const fore of [-1,1]){
+    const leg=group(gold.o,side*.138,-.32,fore*.122);
+    oval(leg,fur,0,-.074,0,.075,.127,.078);
+    oval(leg,fur,0,-.176,.041,.075,.059,.107);
+    batch(leg);paws.push({leg,side,fore});
+  }
+  const wet={value:new T.Vector4()},wash={value:new T.Vector4()};
+  // Evaluate exactly the same waves for the displaced grid and buoyancy.
+  const swell=(x,z,t)=>tide(x,z,-t)*.82+.018+.038*sin(2.1*t+.83*x+1.31*z);
+  const meshSea=new T.PlaneGeometry(42,40,228,196);
+  meshSea.rotateX(-PI/2);meshSea.translate(0,0,1);
+  const sea=mesh(scene,meshSea,new T.ShaderMaterial({uniforms:{...u,wet,wash},side:T.DoubleSide,
+    vertexShader:`
+      uniform float now;
+      varying vec3 P;
+      varying vec2 gradient;
+      vec3 deriv;
+      void hill(vec2 p,vec2 k,float speed,float phase,float amp){
+        float a=dot(k,p)+now*speed+phase;
+        deriv+=amp*vec3(k*cos(a),sin(a));
+      }
+      void main(){
+        vec2 p=position.xz;deriv=vec3(0.);
+        `+waveDisplace+`
+        deriv*=.82;
+        hill(p,vec2(.83,1.31),2.1,0.,.038);
+        gradient=deriv.xy;P=vec3(p.x,.018+deriv.z,p.y);
+        gl_Position=projectionMatrix*viewMatrix*vec4(P,1.);
+      }`,
+    fragmentShader:`
+      uniform float now,flash,beam;
+      uniform vec3 eye;
+      uniform vec4 wet,wash;
+      uniform sampler2D chop;
+      varying vec3 P;
+      varying vec2 gradient;
+      void main(){
+        vec2 q=P.xz;
+        vec3 a=texture2D(chop,q*vec2(.069,.121)+vec2(.006,.021)*now).rgb-.5;
+        vec3 b=texture2D(chop,q*vec2(.218,.237)+vec2(.017,.054)*now+a.xy*.024).rgb-.5;
+        vec3 c=texture2D(chop,q*.61+vec2(-.023,.065)*now).rgb-.5;
+        float h=P.y-(.028-.086*q.x-.065*q.y);
+        float depth=smoothstep(-.03,.285,h);
+        vec2 w=q-wash.xy;
+        vec2 v=q-wet.xy;
+        float radius=length(v);
+        float stepWave=sin(36.*radius-now*16.)*wet.z*exp(-radius*2.6);
+        vec2 ripples=gradient+.34*a.xy+.26*b.xy+.113*c.xy;
+        vec3 n=normalize(vec3(-ripples.x,1.,-ripples.y)+vec3(v.x,0.,v.y)*stepWave*3.);
+        vec3 ray=normalize(eye-P);
+        float F=pow(1.-max(0.,dot(n,ray)),3.);
+        float light=clamp(.28+n.y*.24-.41*n.z+.12*flash,0.,1.);
+        vec3 deep=mix(vec3(.012,.065,.09),vec3(.084,.251,.283),light);
+        vec3 col=mix(vec3(.169,.228,.213)+.14*b.z,deep,depth)+F*vec3(.21,.305,.369);
+        float gleam=pow(max(0.,dot(n,normalize(ray+vec3(-.38,.54,-.91)))),21.);
+        float lane=exp(-abs(q.x+.49-.13*q.y+a.x*.96)*1.48);
+        col+=vec3(1.,.537,.193)*(lane*(.16+max(0.,ripples.y*2.4))*(.36+beam)+gleam*(.288+.6*beam));
+        float wake=length(w*vec2(.75,1.45));
+        float nearBoard=1.-smoothstep(.3,.82,wake);
+        col*=1.-.48*nearBoard;
+        float grain=a.y+b.x*.77+c.x*.62;
+        float lace=1.-smoothstep(.008,.074,abs(h-.046+.05*grain));
+        float fizz=(1.-smoothstep(.03,.114,abs(wake-.58+.093*grain)))+.28*nearBoard;
+        float froth=(.45+.59*grain)*lace+.42*fizz+.73*max(0.,stepWave)
+          +.67*smoothstep(.067,.119,P.y)*smoothstep(.21,.76,grain);
+        col+=vec3(.69,.77,.81)*max(0.,froth)*smoothstep(-.035,.008,h);
+        gl_FragColor=vec4(col,1.);
+      }`}));
+  sea.frustumCulled=false;
+  const splashes=new T.InstancedMesh(new T.SphereGeometry(1,5,4),basic(0xffe7af),34);
+  splashes.frustumCulled=false;scene.add(splashes);
+  const drop=new T.Object3D();
+  const blink=t=>1-E(.01,.144,abs(t%4.6-2.83));
+  function shadow(body,x,z){
+    const y=grade(x,z)+.021;
+    body.shade.position.set(x,y,z);
+    body.shade.material.opacity=.57*E(-.22,.09,y);
+  }
+  return t=>{
+    const k=E(56,69.8,t),shore=E(65.41,69.8,t);
+    const seaTime=t;
+    lightHouse({house:E(68.94,72.9,t),t:35+6*E(68.94,73,t)});
+    const x=1.7-1.88*k+.146*sin(t*1.56)*(1-k),z=6.8-7.824*k+.125*sin(t*2.17)*(1-shore);
+    const water=swell(x,z,seaTime);
+    const dry=E(66.38,69.8,t),rest=grade(x,z)-.006;
+    const y=lerp(max(rest,water-.014),rest,dry);
+    landing.value=dry;
+    board.position.set(x,y,z);
+    board.rotation.set(lerp(.74*(swell(x,z-.22,t)-swell(x,z+.22,t))/.44,.044,dry),
+      -.23+.121*sin(t*.875)*(1-shore),lerp((swell(x+.49,z,t)-swell(x-.49,z,t))*.75,-.098,dry),'ZXY');
+    wash.value.set(x,z,0,0);
+    swimmer.rotation.x=.12*(1-shore)+.032*sin(2.4*t);
+    hood.rotation.x=.085+.082*cos(1.9*t)-.264*shore;
+    hood.rotation.y=.29*sin(.73*t)+.52*E(69.8,72.8,t);
+    legs.forEach((leg,i)=>{leg.rotation.x=.155*sin(3.51*t+i*PI)*(1-shore)-.072*shore});
+    const rise=E(65.7,71,t);
+    for(const who of [pink,cat]){
+      const s=who===pink?-1:1;
+      const px=x+s*(.99+.08*sin(t*1.62)*(1-shore)+.102*rise);
+      const pz=z+.31+.18*s+.147*cos(t*1.78+s)*(1-shore);
+      const py=max(grade(px,pz),swell(px,pz,t)-who.size*.49*(1-rise));
+      who.o.position.set(px,py+who.size*.5,pz);
+      const angle=who===pink?1.49+rise*.35:-1.29-.55*rise;
+      who.o.rotation.set(.09*sin(2.1*t+s)*(1-rise),angle,.123*cos(1.74*t+s)*(1-rise),'YXZ');
+      shadow(who,px,pz);
+    }
+    pink.act.set(t,blink(t),.18+.11*sin(5*t),.41+.27*sin(t*1.9));
+    pink.motion.set(-.22+.154*sin(2.51*t),.48*sin(4*t)*(1-rise),.31*cos(4*t)*(1-rise),1-rise);
+    cat.act.set(t,blink(t+.64),.06,.55*(1-rise));
+    cat.motion.set(.2*sin(t),.02-.197*rise,.075*sin(t*2.09),.34+.23*cos(2.38*t));
+    const rush=E(63.1,68.44,t),turn=E(68.39,71.93,t);
+    const gx=.19+1.42*rush-1.31*turn;
+    const gz=-8.31+6.86*rush-.206*turn;
+    const run=envelope(63.1,63.8,67.9,68.51,t)+.62*envelope(68.42,69.1,71.22,71.97,t);
+    const step=24*PI*rush+5*PI*turn;
+    const leap=run*(.106*abs(sin(step))+.018);
+    const gy=grade(gx,gz);
+    gold.o.position.set(gx,gy+.329+leap*.61,gz);
+    for(const {leg,side,fore} of paws){
+      const phase=run*side*fore;
+      leg.rotation.x=phase*.91*cos(step);
+      leg.position.y=-.32+Math.max(0,phase*sin(step))*.136;
+    }
+    gold.o.rotation.set(.076*run-.075*E(72,73,t),.163-1.58*E(67.82,68.97,t)+.98*E(71,72.3,t),
+      .11*run*cos(step)+.12*sin(t*2.98)*E(72,73,t),'YXZ');
+    gold.motion.x=run*cos(step)*.32;
+    shadow(gold,gx,gz);
+    const surface=swell(gx,gz,t),spray=run*E(-.053,.05,surface-gy);
+    wet.value.set(gx,gz,spray,0);
+    let count=0;
+    if(spray>.02)for(let j=0;j<34;j++){
+      const a=j*2.4,age=(t*2.7+j*.618)%1,r=.067+age*(.24+.079*cos(j));
+      const xx=gx+r*cos(a),zz=gz+r*sin(a);
+      drop.position.set(xx,swell(xx,zz,t)+4*age*(1-age)*(.106+.088*sin(j*.93))*spray,zz);
+      const size=.009*spray*(1.3-age);
+      drop.scale.set(size,size*1.53,size);drop.updateMatrix();splashes.setMatrixAt(count++,drop.matrix);
+    }
+    splashes.count=count;splashes.instanceMatrix.needsUpdate=true;
+  };
+}
+
+// scene/vessel
+// The cabin boat seen from the lantern. The two pieces share a waterline
+// and a keel pivot up to the moment that the beam splits.
+function makeVessel(scene,g,u){
+  const boat=group(scene),r=random(1943),PI=Math.PI,sin=Math.sin,cos=Math.cos;
+  const {brass,iron,board,plank}=g;
+  const oak=board(0xffedc8),pine=board(0xdcb796),aged=board(0xa28271);
+  const pitch=board(0x39494b),red=board(0xa83c21),stripe=board(0xffebcc);
+  const bronze=paint(0xb67439,.34,.32,{map:g.ceramic}),rope=paint(0xc0935e,.93,0,{map:g.wood});
+  const slate=paint(0x34434a,.38,.05,{map:g.ceramic}),rubber=paint(0x191b1d,.79);
+  const shade=paint(0x604335,.73,.01,{map:g.wood,emissive:0x552105});
+  const wick=basic(0xffdf83),glass=basic(0xffb34d);
+  const lamp=canvas(512,384),d=lamp.createRadialGradient(248,174,20,248,174,337);
+  d.addColorStop(0,'#fff3ad');d.addColorStop(.57,'#ffb248');d.addColorStop(.9,'#a54d1c');d.addColorStop(1,'#4d2712');
+  lamp.fillStyle=d;lamp.fillRect(0,0,512,384);
+  for(let i=0;i<16;i++){
+    lamp.fillStyle='#6423041c';lamp.fillRect(i*32,0,2,384);
+  }
+  const back=basic(0xffffff,{map:mapAt(lamp),toneMapped:false});
+  const rain=canvas(512);
+  for(let i=0;i<1170;i++){
+    const x=r()*512,y=r()*512,m=.35+2.43*r()**3;
+    if(i%12===0){
+      rain.fillStyle='#ffcb7625';rain.fillRect(x,y,.84,m*26);
+    }
+    rain.fillStyle='#5e3f1f63';rain.beginPath();rain.arc(x,y,m,0,TAU);rain.fill();
+    rain.fillStyle='#edfaff9b';rain.beginPath();rain.arc(x,y+m*.38,m*.66,0,TAU);rain.fill();
+  }
+  const drops=mapAt(rain);
+  const pane=basic(0xeafcff,{map:drops,transparent:true,depthWrite:false,opacity:.69});
+  const halves=[],slivers=[];
+  function timber(G,m,from,to,h,w){
+    const a=V(...from),b=V(...to),p=a.clone().lerp(b,.5);
+    const o=plank(G,m,p.x,p.y,p.z,a.distanceTo(b),h,w);
+    o.quaternion.setFromUnitVectors(V(1,0,0),b.sub(a).normalize());return o;
+  }
+  for(const s of [-1,1]){
+    const part=group(boat),G=group(part),X=.983*s;
+    halves.push(part);
+    // Carvel hull. Each strake flares out at the gunwale and curves
+    // around the end, instead of the plank ends meeting at a square edge.
+    for(let j=0;j<8;j++){
+      const h=-.502+j*.143,rad=2.485+j*.041;
+      const material=j<3?red:j===6?stripe:pitch;
+      let edge=[0,h,1.84+h*.195];
+      for(let i=1;i<=12;i++){
+        const a=Math.min(i,8)*PI/16;
+        const b=[s*rad*sin(a),h+.092*sin(a)**4,(1.84+h*.195)*cos(a)**.63-.51*Math.max(0,i-8)];
+        timber(G,material,edge,b,.142,.125);edge=b;
+        if(j===7||j===5)oval(G,bronze,b[0],b[1],b[2]+.063,.021,.021,.011);
+      }
+    }
+    for(let i=0;i<11;i++){
+      const a=(i+.5)/11,depth=1.92*(1-a*a)**.333;
+      plank(G,aged,s*a*2.75,.571,(depth-1.84)/2,.249,.085,depth+1.84);
+    }
+    for(let j=0;j<11;j++){
+      const y=.695+.166*j,m=j%3?pine:oak;
+      if(j<3||j===10){
+        const snap=.039*sin(j*19+1);
+        plank(G,m,1.086*s+snap*.5,y,1.252,2.172-s*snap,.162,.146);
+      }else{
+        plank(G,m,1.904*s,y,1.252,.548,.162,.146);
+        plank(G,m,.144*s,y,1.252,.287,.162,.146);
+      }
+      plank(G,aged,s*2.094,y,-.149,2.984,.163,.173).rotation.y=PI/2;
+      plank(G,aged,s*1.086,y,-1.62,2.171,.162,.125);
+    }
+    const lampPost=s*1.969;
+    plank(G,aged,lampPost,1.458,1.351,.141,1.846,.123);
+    plank(G,oak,s*1.862,2.184,1.482,.622,.102,.109).rotation.z=-s*.782;
+    for(const a of [.794,1.58,2.247])oval(G,bronze,lampPost,a,1.421,.024,.024,.012);
+    // Sill, shutters, latch and transom. Keep the central glass unbarred.
+    mesh(G,new T.PlaneGeometry(2.02,1.815),back,s*1.021,1.567,-.023);
+    for(let i=-1;i<=1;i+=2){
+      const x=X+.704*i;
+      plank(G,shade,x,1.711,1.302,.106,1.26,.158);
+      plank(G,oak,x,1.711,1.389,.046,1.237,.04);
+      for(const h of [1.272,2.09]){
+        box(G,bronze,x,h,1.422,.127,.058,.023);
+        oval(G,iron,x,h,1.437,.011,.011,.006);
+      }
+      const fold=group(G,x,1.706,.685);
+      for(let k=0;k<4;k++){
+        const q=oval(fold,shade,-i*.042*k,.135,.04*sin(k*1.3),.049,.68,.061);
+        q.rotation.z=-i*(k+1)*.058;
+      }
+    }
+    for(const y of [1.122,2.316])plank(G,oak,X,y,1.369,1.583,.1,.233);
+    plank(G,shade,X,1.189,1.292,1.377,.034,.144);
+    mesh(G,new T.PlaneGeometry(1.355,1.12),pane,X,1.735,1.314);
+    plank(G,pine,s*.068,1.494,1.364,.136,1.756,.138);
+    // Shingled gable and attic light, mirroring the chalet in the forest.
+    for(let j=0;j<11;j++){
+      const x=.102+.202*j,h=1.442-.626*x;
+      plank(G,j%2?aged:pine,s*x,2.435+h/2,1.291,.198,h,.093);
+    }
+    box(G,aged,s*.204,2.971,1.347,.408,.505,.103);
+    for(let k=0;k<2;k++)box(G,k?glass:wick,s*.185,2.857+.223*k,1.41,.311,.184,.031);
+    for(let j=0;j<17;j++){
+      const z=-1.927+.224*j;
+      plank(G,j%4?slate:pitch,s*1.283,3.119+r()*.008,z,3.054,.134,.223).rotation.z=-s*.547;
+      if(j%3===0)timber(G,iron,[0,3.992,z],[s*2.618,2.393,z],.041,.053);
+    }
+    plank(G,aged,s*2.536,2.254,-.1,.133,.185,3.957);
+    plank(G,oak,s*1.282,3.108,1.804,3.107,.176,.125).rotation.z=-s*.547;
+    plank(G,pine,s*.065,3.952,-.086,.139,.156,3.942);
+    if(s===1){
+      box(G,slate,1.486,3.366,-.852,.37,1.24,.411);
+      for(const h of [3.662,3.882])box(G,iron,1.486,h,-.852,.403,.063,.433);
+      box(G,aged,1.486,4.005,-.852,.485,.096,.521);
+    }
+    // Corner lanterns and a rope-bound fender.
+    const lampX=2.214*s;
+    box(G,iron,lampX,1.977,1.279,.074,.068,.638);
+    for(const h of [1.553,1.879])cyl(G,iron,lampX,h,1.54,.12,.138,.061,16);
+    cyl(G,wick,lampX,1.719,1.54,.094,.094,.303,16);
+    for(let k=0;k<6;k++)cyl(G,bronze,lampX+cos(k*PI/3)*.102,1.719,1.54+sin(k*PI/3)*.102,.009,.009,.33,6);
+    g.glow(G,0xffa52a,lampX,1.716,1.652,1.38,1.38,.66);
+    g.glow(G,0xffb141,X,2.067,1.438,2.88,1.68,.108);
+    const postX=2.352*s;
+    cyl(G,iron,postX,.707,.69,.063,.063,.41,14);
+    cyl(G,bronze,postX,.914,.69,.093,.093,.052,12);
+    const tire=ring(G,rubber,postX,.45,1.152,.22,.078);
+    tire.rotation.set(.12,s*.77,s*.27);
+    for(let j=0;j<3;j++){
+      line(G,rope,[[postX,.713+.037*j,.627],[postX-.095,.792+.036*j,.733],
+        [postX-.029,.688,1.119+j*.019],[postX+.022,.626,1.181+j*.019],
+        [postX+.089,.768+.027*j,.717],[postX,.802+.024*j,.604]],.016,15);
+    }
+    point(G,X,1.994,1.896,0xffb75a,1.83,2.673);
+    batch(G);
+    for(let k=0;k<8;k++){
+      const o=plank(part,k%2?oak:aged,s*.059,.638+r()*1.784,1.356,.17+.19*r(),.015+r()*.041,.082);
+      o.rotation.z=s*(r()-.5);slivers.push(o);
+    }
+  }
+  // Retain the island's cat mesh, joint labels and glaze. Both forepaws
+  // turn around their own shoulders to support the belly of the fish.
+  sculptures??=readFigures(assets.figures);
+  const rig=Uint8Array.from(atob(assets.rig),c=>c.charCodeAt(0));
+  const geo=surfaceGeometry(sculptures[3]),off=sculptures[2].v.length/3;
+  geo.setAttribute('joint',new T.BufferAttribute(rig.subarray(off,off+3*geo.attributes.position.count),3));
+  const tint=V(1.27,1.045,.944),uni={eye:u.eye,tint:{value:tint},haze:{value:V(.39,.338,.29)},
+    rain:{value:0},cutHeight:{value:-1},now:u.now};
+  const act=new T.Vector4(),motion=new T.Vector4(),swim=new T.Vector4();
+  const clay=islandFinish(uni,'ANGLER',{act:{value:act},motion:{value:motion},footwork:{value:0}});
+  clay.vertexShader=clay.vertexShader.replace('id==0.?-.16:-.73','-s*1.844')
+    .replace('id==0.?-.07-act.w*(.63+.12*sin(8.*act.x)):motion.w','s*motion.w');
+  const cat=mesh(halves[0],geo,clay,-.985,1.727,.95);
+  cat.scale.setScalar(.001108*972.707);
+  const catchOfDay=shoal[3],scales=islandFinish(uni,'CATCH',{swim:{value:swim}});
+  const fish=mesh(cat,surfaceGeometry(seaModel(catchOfDay),10),scales);
+  fish.scale.setScalar(.637);
+  plank(halves[0],aged,-.977,1.142,.917,.844,.092,.584);
+  g.shadow(halves[0],-.977,1.189,.938,.717,.409,.74);
+  // Seen against the cabin lamp, the passenger shields their eyes with
+  // a raised hand. Keep the face in silhouette even at binocular range.
+  const black=paint(0x281f24,.97),coat=paint(0x2c3941,.813),skin=paint(0x523429,.86);
+  const scarf=paint(0x853c22,.91);
+  const person=group(halves[1],.954,1.266,.822),head=group(person,0,.667,.034);
+  oval(person,coat,0,.043,0,.281,.437,.171);
+  oval(person,coat,0,.287,0,.357,.162,.165);
+  oval(person,skin,0,.466,.012,.095,.179,.078);
+  for(let j=0;j<3;j++){
+    const fold=ring(person,scarf,0,.393+.034*j,.012,.123,.041);
+    fold.scale.y=.753;fold.rotation.z=.23-j*.161;
+  }
+  oval(head,skin,0,-.031,.027,.143,.175,.134);
+  oval(head,black,0,.043,-.019,.17,.188,.157);
+  oval(head,skin,0,-.043,.145,.029,.041,.037);
+  for(let j=0;j<10;j++){
+    const a=j*TAU/10;
+    oval(head,black,.144*cos(a),.054+.034*sin(j*2.73),.124*sin(a)-.014,.049,.109,.043).rotation.z=-.21;
+  }
+  for(const s of [-1,1]){
+    oval(head,skin,.144*s,-.033,.01,.031,.051,.024);
+    oval(head,black,.06*s,-.021,.151,.033,.012,.011);
+  }
+  line(person,coat,[[-.251,.287,0],[-.354,.178,.067],[-.384,-.033,.224],[-.243,-.061,.353]],.079,16);
+  oval(person,skin,-.189,-.033,.367,.108,.056,.068);
+  for(let i=0;i<4;i++)oval(person,skin,-.26+.034*i,-.035,.421,.019,.033,.049);
+  line(person,coat,[[.272,.302,0],[.409,.288,.119],[.441,.456,.237],[.29,.658,.284]],.072,24);
+  oval(person,skin,.228,.683,.296,.113,.053,.045).rotation.z=-.163;
+  for(let i=0;i<4;i++){
+    oval(person,skin,.108+i*.004,.706-i*.013,.268+i*.023,.089,.013,.016).rotation.z=-.087;
+  }
+  batch(head);
+  // Articulate the exposed tie beam before releasing the cabin halves.
+  const timbers=[];
+  for(const s of [-1,1]){
+    const piece=group(boat,2.161*s,2.415,1.649);
+    for(let i=0;i<6;i++){
+      const end=.079*sin(i*13.885);
+      plank(piece,i%2?pine:oak,-s*1.0805+.5*end,(i-2.5)*.032,0,2.161-s*end,.033,.139);
+    }
+    box(piece,bronze,-.116*s,0,.074,.109,.205,.018);
+    for(const y of [-.063,.063])oval(piece,iron,-.116*s,y,.091,.016,.016,.009);
+    batch(piece);timbers.push(piece);
+  }
+  const centre=V();
+  return function update(t){
+    const crack=E(38,39.26,t),release=E(39.21,42.65,t),sink=E(41.763,47.4,t);
+    const shake=sin(17*t)*envelope(38,38.6,39.46,40.08,t);
+    const x=.067*sin(.51*t),z=-10+.06*sin(.71*t);
+    const crest=tide(x,z,t);
+    boat.position.set(x,crest*.59-.169*crack+.017*shake,z);
+    boat.rotation.set((tide(x,z-1.5,t)-tide(x,z+1.5,t))*.235,.037*sin(.55*t),
+      (tide(x+2.47,z,t)-tide(x-2.47,z,t))*.171+.011*shake,'ZXY');
+    boat.visible=t<47.4;
+    for(let i=0;i<2;i++){
+      const s=i*2-1,o=halves[i],b=timbers[i],q=release*(1+.21*s);
+      o.position.set(s*(.057*crack+.82*release+.63*sink),-.558*q-6.12*sink,-s*.756*release-.32*sink);
+      o.rotation.set(.127*q+s*.38*sink,s*.263*release,-s*(.021*crack+.59*q+.47*sink),'ZXY');
+      b.position.set(2.161*s+s*.59*release,2.415-3.04*E(39.25,41.87,t),1.649+.241*release);
+      b.rotation.set(.627*release,s*.233*release,s*(.038*crack+.016*shake+1.227*E(39.19,41.23,t)));
+    }
+    for(const o of slivers)o.visible=t>38.91;
+    const glance=E(1.77,5.71,t),duck=E(37.94,39.86,t);
+    act.set(t,1-E(.019,.144,Math.abs(t%4.79-1.78)),0,0);
+    motion.set(.41*(1-glance)+.044*sin(t*.71),.186-.267*glance+.38*duck+.033*sin(t*1.2),
+      .066*sin(t*1.33),.232+.068*sin(t*1.94));
+    cat.rotation.y=.103+.081*(1-glance);cat.position.y=1.727-.247*duck;
+    fish.position.set(0,-.026+.124*sin(motion.w)+.004*sin(3*t),.158);
+    fish.rotation.z=.018*sin(1.94*t);
+    swim.set(t*5.7,catchOfDay.kind,.18+.39*Math.max(0,sin(t*1.73))**8,0);
+    person.position.y=1.266+.007*sin(t*2.15)-.358*duck;
+    person.rotation.y=-.12-.085*sin(t*.954);
+    head.rotation.set(-.08+.038*sin(t*1.73)+.27*duck,-.33*(1-glance)+.193*sin(t*.706),.067*sin(.87*t));
+    drops.offset.y=t*.034;
+    centre.set(-.98,1.79,1.269);halves[0].localToWorld(centre);
+    u.firePos.value.set(centre.x,Math.min(-.12,centre.z+10.46*E(41.29,43.78,t)));
+  };
 }
 
 
@@ -9608,7 +10514,7 @@ function clearDive(f){
   f.dive=null;f.zoom=0;f.t=0;
 }
 function takeSeat(f){
-  clearDive(f);enterGallery(f);f.mode='chair';
+  clearDive(f);enterGallery(f);f.mode='chair';f.fitting=false;f.insert=0;f.press=0;f.minutes=0;
   audio.towerSound('back');$('speech').textContent='灯台の椅子。古い無線機の前に、送話ボタンがある。';
 }
 function withinReach(d,a){
@@ -9715,6 +10621,8 @@ function enterTower(){
 function leaveTower(home=false){
   if(!voyager)return;
   letGo();pointers.clear();drag=null;prev=0;
+  if(voyager.mode==='ending')return endAtWindow(voyager);
+  $('sitDown').hidden=true;
   clearDive(voyager);voyager=null;audio.towerMix(0,0,0);audio.towerSound('back');
   $('notice').hidden=true;$('speech').textContent='';
   document.body.classList.remove('inTower','atDepth');
@@ -9732,7 +10640,11 @@ function towerReturn(){
 function towerUI(f){
   const climb=f.mode==='stair',back=['rise','tide','chair'].includes(f.mode)?'灯室へ':'外へ';
   if(towerBack.textContent!==back)towerBack.textContent=back;
+  $('sitDown').hidden=!(lantern.button&&f.mode==='gallery');
+  towerBack.hidden=f.mode==='ending';
   let label='';
+  if(f.mode==='chair')label=!f.fitting?'ボタンをはめる':f.insert>=1?'送信':'';
+  if(f.mode==='ending'&&seaShot(f.film))label=f.lens?'双眼鏡を下ろす':'双眼鏡';
   if(climb)label=f.paused?'のぼる':'立ち止まる';
   if(f.mode==='gallery'){
     if(f.light<0&&tideLog.beamCopied)label='光の栞';
@@ -9748,6 +10660,8 @@ function towerUI(f){
 function towerAction(part='button'){
   const f=voyager;
   if(!f||!panel.hidden||bookDialog.open||stallDialog.open)return;
+  if(f.mode==='chair')return sendRadio(f);
+  if(f.mode==='ending'){if(seaShot(f.film))f.lens=!f.lens;return}
   if(f.mode==='stair'){f.paused=!f.paused;towerUI(f);return}
   if(f.mode==='tide')return diveAction(f,part);
   if(f.mode!=='gallery'||f.age<.1)return;
@@ -9772,6 +10686,7 @@ function towerTurn(dx,dy){
 }
 function towerFrame(dt){
   const f=voyager;
+  if(f.mode==='ending')return endingFrame(f,dt);
   if(!galleryView)galleryView=makeBeaconScene(seat.renderer);
   if(panel.hidden&&!bookDialog.open&&!stallDialog.open){
     const key=(a,b)=>+(walk.keys.has(a)||walk.keys.has(b));
@@ -9783,6 +10698,7 @@ function towerFrame(dt){
     stepAscent(f,dt,kind=>audio.towerSound(kind));
   }
   if(f.mode==='tide')diveFrame(f,panel.hidden?dt:0);
+  if(f.mode==='chair'&&f.fitting)f.insert=clamp((f.age-f.fitStart)/1.32);
   const under=f.mode==='tide'?1:f.mode==='rise'?E(2.27,3.4,f.age):0;
   audio.towerMix(1,E(.6,3,f.light),under);
   towerUI(f);
@@ -9793,6 +10709,137 @@ function towerFrame(dt){
 towerAct.onclick=()=>towerAction();
 towerBack.onclick=towerReturn;
 $('towerHome').onclick=()=>leaveTower(true);
+
+// ui/finale
+// Reload always starts at the window. A half-sent message can be sent again
+// from the desk, without repeating the dive or consuming any inventory.
+const epilogue={at:-1,review:-1};
+function sendRadio(f){
+  if(!lantern.button||f.age<.36)return;
+  if(!f.fitting){
+    f.fitting=true;f.fitStart=f.age;audio.towerSound('gift');
+    f.tilt=f.goal=f.zoom=0;
+  }else if(f.insert>=1&&keepLantern('radio'))startFilm(f);
+}
+function startFilm(f){
+  letGo();stopLine();whisper();
+  f.mode='ending';f.film=0;f.insert=1;f.press=f.bin=0;f.lens=false;
+  f.spin=f.goal=f.tilt=f.pitch=f.zoom=0;f.sound=makeFinalSound(audio);
+  document.body.classList.add('ending');
+  $('speech').textContent='送信。海に、あの夜が重なる。';
+  towerUI(f);
+}
+function closeFilm(f){
+  f.sound?.stop();f.sound=null;
+  $('titleCard').hidden=$('scope').hidden=$('dawn').hidden=true;
+  $('stamp').textContent='';$('stamp').hidden=true;
+  document.body.classList.remove('ending');
+  $('sitDown').hidden=true;
+  whisper();letGo();
+}
+function endAtWindow(f){
+  closeFilm(f);audio.towerMix(0,0,0);
+  voyager=null;walk.active=false;seatSky();
+  document.body.classList.remove('inTower','atDepth');towerBar.hidden=true;
+  travelUI();audio.sceneChange();prev=0;$('speech').textContent='';
+  $('blink').style.opacity=0;passage.fade=0;
+}
+function replayNight(){
+  if(!lantern.home||voyager||walk.active||passage.active||transfer||!seat.renderer)return;
+  showPanel(false);wipeOff();closeChart();endNote();
+  walk.active=true;travelUI();document.body.classList.add('inTower');towerBar.hidden=false;
+  $('veil').getContext('2d').clearRect(0,0,innerWidth+1,innerHeight+1);
+  voyager=newAscent();enterGallery(voyager);voyager.replay=true;prev=0;
+  galleryView??=makeBeaconScene(seat.renderer);startFilm(voyager);
+}
+function seaShot(t){
+  return t>=3.1&&t<18.16||t>=25&&t<30.16||t>=35.53&&t<75.3&&(t<55.48||t>=57.52);
+}
+function endingFrame(f,dt){
+  const old=f.film;
+  if(panel.hidden&&!bookDialog.open)f.film=Math.min(90,old+dt);
+  const t=f.film,sea=seaShot(t),home=t>=75.3;
+  f.sound.step(t);f.t+=t-old;f.light+=t-old;
+  if(t>=90){
+    keepLantern('home');endAtWindow(f);seat.draw(weather,view);return;
+  }
+  const turn=+walk.keys.has('q')-walk.keys.has('e')+walk.keys.has('arrowleft')-walk.keys.has('arrowright');
+  if(turn)f.goal+=turn*dt*.71;
+  f.goal=clamp(f.goal,-.76,.76);f.tilt=clamp(f.tilt,-.61,.67);
+  f.spin=smooth(f.spin,f.goal,dt*11);f.pitch=smooth(f.pitch,f.tilt,dt*11);
+  f.bin=smooth(f.bin,+f.lens,dt*7);
+  f.press=E(0,.34,t);f.minutes=clamp(Math.floor((t-30.8)*2),0,8);
+  towerUI(f);
+  let fade=0;
+  for(const cut of [3.1,18.16,25,30.16,35.53,55.48,57.52,75.3]){
+    if(t>=cut&&old<cut){
+      f.spin=f.pitch=f.goal=f.tilt=f.zoom=0;
+      if(!sea){f.bin=0;f.lens=false}
+    }
+    fade=Math.max(fade,1-E(.021,cut===75.3?1.43:.56,Math.abs(t-cut)));
+  }
+  const dawn=envelope(77.52,81,83.12,87.4,t);
+  $('dawn').hidden=dawn<.001;$('dawn').style.opacity=dawn;
+  $('titleCard').hidden=t<80||t>=89.99;
+  $('titleCard').style.opacity=envelope(80,82.5,86.48,89.99,t);
+  $('scope').hidden=!sea||f.bin<.04;$('scope').style.opacity=f.bin;
+  const stamp=t<3?'送信　・　19 : 35':t>=4&&t<10?'19 : 35':t>=30.5&&t<38?'19 : '+(35+f.minutes):'';
+  $('stamp').hidden=!stamp;$('stamp').textContent=stamp;
+  whisper(t>=22.2&&t<24.24?'工夫したの？':t>=25.16&&t<27.67?'… 工夫したの？':'');
+  for(const [at,line] of [[3,'沖に、壊れる前の山小屋船。窓には魚を抱く猫と人影。'],[18,'送話ボタンが押し込まれたまま戻らない。'],[25,'無線機から、少し遅れて同じ声が返る。'],[31,'海図の針だけが八分進む。'],[38,'梁が割れ、船が二つに。波の間から、あの欠けた板が浮かぶ。'],[51,'二度、ひと呼吸、もう一度。あの晩、海を照らしてくれた光。'],[62,'板につかまった自分たちを、金色の猫が迎えに走る。'],[76,'窓辺のカップの隣に、ぬれた足跡。'],[81,'雨音の島。']]){
+    if(t>=at&&old<at)$('speech').textContent=line;
+  }
+  if(home){
+    if(!f.homeMix){f.homeMix=true;audio.towerMix(0,0,0);audio.sceneChange()}
+    const ease=E(84.2,89.83,t);
+    seat.draw({...weather,tone:lerp(weather.tone,.51,dawn),afterglow:true},{
+      ...view,pitch:lerp(-.26,view.pitch,ease),yaw:lerp(0,view.yaw,ease),
+      z:lerp(.069,view.z,ease),x:view.x*ease,y:view.y*ease});
+  }else{
+    audio.towerMix(1,sea?.01:1,0);
+    if(sea){seat.remember(f);}
+    else {galleryView.draw(f);}
+  }
+  $('blink').style.opacity=fade;
+}
+function endNote(){
+  if(epilogue.at>=0||epilogue.review>=0){stopLine();whisper()}
+  epilogue.at=epilogue.review=-1;$('ticketPick').hidden=true;
+}
+function revealTicket(review=false){
+  if(!lantern.home||voyager||walk.active||passage.active||!seat.renderer)return;
+  if(review){showPanel(false);epilogue.review=weather.clock}
+  else{
+    if(lantern.ticket||epilogue.at>=0)return;
+    if(!keepLantern('paper'))return;
+    epilogue.at=weather.clock;wipeOff();$('notice').hidden=true;
+    goal.pitch=-.371;goal.yaw=0;goal.x=goal.y=goal.z=0;
+  }
+  speakLine('third');whisper('三章もあるの？');
+}
+function postscript(){
+  const able=!walk.active&&!passage.active&&!voyager&&!transfer&&seat.renderer;
+  $('memory').hidden=!(able&&lantern.home);$('afterword').hidden=!(able&&lantern.ticket);
+  if(able&&lantern.paper&&!lantern.ticket&&epilogue.at<0)epilogue.at=weather.clock;
+  if(epilogue.at<0&&epilogue.review<0)return;
+  if(!able){endNote();return}
+  const dt=weather.clock-Math.max(epilogue.at,epilogue.review);
+  if(dt>3.2&&!$('whisper').hidden)whisper();
+  if(epilogue.review>=0&&dt>2.15){epilogue.review=-1;inspectTicket()}
+  $('ticketPick').hidden=epilogue.at<0||dt<1.36||!panel.hidden||wiping||atlas.open;
+}
+function inspectTicket(){
+  if(!lantern.ticket&&(epilogue.at<0||!keepLantern('ticket')))return;
+  endNote();wipeOff();audio.tideSound('names');
+  const paper=$('ticketFace');
+  paper.getContext('2d').drawImage(lastTicket().canvas,0,0);
+  $('lastStub').showModal();wake();
+}
+$('sitDown').onclick=()=>{if(voyager?.mode==='gallery'&&lantern.button)takeSeat(voyager)};
+$('memory').onclick=replayNight;
+$('afterword').onclick=()=>revealTicket(true);
+$('ticketPick').onclick=inspectTicket;
+$('storeTicket').onclick=()=>$('lastStub').close();
 
 // ui/controls
 const audio=new ShelterAudio();
@@ -9809,7 +10856,7 @@ let idler,noticeTimer,wiping=false;
 function wake(){
   $('hud').classList.remove('rest');
   clearTimeout(idler);
-  if(!walk.active&&!passage.active&&audio.enabled&&panel.hidden&&!wiping&&!atlas.open)idler=setTimeout(()=>{
+  if(!walk.active&&!passage.active&&epilogue.at<0&&audio.enabled&&panel.hidden&&!wiping&&!atlas.open)idler=setTimeout(()=>{
     if(!pointers.size&&panel.hidden)$('hud').classList.add('rest');
   },6400);
 }
@@ -10103,7 +11150,7 @@ world.onpointermove=e=>{
   if(!pointers.has(e.pointerId)){
     if(!drag){
       const h=activeHit(x,y);
-      world.style.cursor=wiping?'crosshair':h.handle?'ew-resize':h.target||h.coffee||h.dial||chartHit(h.point)?'pointer':'grab';
+      world.style.cursor=wiping?'crosshair':h.handle?'ew-resize':h.ticket||h.target||h.coffee||h.dial||chartHit(h.point)?'pointer':'grab';
     }
     return;
   }
@@ -10142,7 +11189,10 @@ function up(e){
   if(drag&&e.type==='pointerup'&&!transfer){
     const line=drag.track;
     if(line&&(drag.dist<9&&(line.clasp||atlas.open)||followed(line)))touchChart();
-    else if(wiping)handprint(drag.marks,innerWidth,innerHeight);
+    else if(wiping){
+      if(lantern.home&&!lantern.paper&&!lantern.ticket&&drag.dist>19&&drag.marks.length>=2)revealTicket();
+      else handprint(drag.marks,innerWidth,innerHeight);
+    }
     else if(drag.dist<8&&!study&&!service){
       if(voyager){
         if(drag.hit.target)towerAction(drag.hit.target);
@@ -10152,6 +11202,7 @@ function up(e){
         }
         if(['ready','float','bite','escaped'].includes(fishing.phase))reelAction();
       }else if(walk.active)interact(drag.hit.target);
+      else if(drag.hit.ticket)inspectTicket();
       else if(drag.slide)flip();
       else if(drag.hit.coffee)sip();
       else if(drag.hit.dial&&receiving())note('受信機　19:35　　時計　19:43');
@@ -10165,7 +11216,7 @@ world.addEventListener('wheel',e=>{
   e.preventDefault();dolly(-clamp(e.deltaY,-150,150)*.00047);wake();
 },{passive:false});
 window.addEventListener('keydown',e=>{
-  if(e.metaKey||e.ctrlKey||e.altKey||bookDialog.open||stallDialog.open)return;
+  if(e.metaKey||e.ctrlKey||e.altKey||bookDialog.open||stallDialog.open||$("lastStub").open)return;
   wake();
   const key=e.key.toLowerCase();
   if(key==='escape'){
@@ -10237,10 +11288,10 @@ function frame(ms){
     }
     updateState(Math.min(.3,elapsed));weather.flash=audio.light();
     const dt=Math.min(.133,elapsed),mask=changePlace(dt);
-    chartUI(dt);
+    chartUI(dt);postscript();
     weather.sip=cfg.stable||passage.active||walk.active?0:envelope(.076,1.14,1.46,2.44,weather.clock-coffeeAt);
     if(voyager){
-      towerFrame(dt);requestAnimationFrame(frame);return;
+      towerFrame(voyager.mode==='ending'?Math.min(.4,elapsed):dt);requestAnimationFrame(frame);return;
     }
     let lens=null;
     if(walk.active){
